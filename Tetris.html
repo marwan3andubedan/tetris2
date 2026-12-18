@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tetris</title>
+<meta name="claude:search" content="A block stacking puzzle game in the style of Tetris, played in the browser. It has a start menu, difficulty and speed buttons, and a screen for changing the keys. Blocks look like toy bricks with round studs, and there are touch buttons for phones.">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #e8edf5; --ink: #1d2340; --muted: #5d6788; --card: #ffffff; --btn: #ffffff; --edge: #1d2340;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #12162b; --ink: #eef1ff; --muted: #9aa4c7; --card: #1c2240; --btn: #262e55; --edge: #05060f; }
+}
+:root[data-theme="dark"] { --bg: #12162b; --ink: #eef1ff; --muted: #9aa4c7; --card: #1c2240; --btn: #262e55; --edge: #05060f; }
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: 'Rubik', system-ui, sans-serif; display: flex; overflow-x: hidden; }
+[hidden] { display: none !important; }
+#app { margin: auto; width: 100%; max-width: 440px; padding: 16px; }
+.screen { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+h2 { margin: 0 0 8px; font-size: 1.9rem; }
+.muted { color: var(--muted); font-size: .85rem; margin: 6px 0 0; text-align: center; }
+
+.logo { display: flex; justify-content: center; margin-bottom: 22px; }
+.logo span { display: grid; place-items: center; width: clamp(36px, 12vw, 50px); height: clamp(46px, 15vw, 62px); margin: 2px;
+  border-radius: 10px; border: 2px solid var(--edge); box-shadow: 0 4px 0 var(--edge); color: #fff; font-weight: 800; font-size: clamp(1.5rem, 7vw, 2.1rem); }
+
+.btn { font: inherit; font-weight: 700; font-size: 1.05rem; color: var(--ink); background: var(--btn); border: 2px solid var(--edge);
+  border-radius: 14px; padding: 12px 18px; width: 100%; cursor: pointer; box-shadow: 0 4px 0 var(--edge); transition: transform .08s, box-shadow .08s; }
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--edge); }
+.btn:focus-visible { outline: 3px solid #3a86ff; outline-offset: 2px; }
+.go { background: #ffd23f; color: #1d2340; font-size: 1.25rem; }
+
+.row { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; }
+.row .btn { width: 150px; padding: 8px; }
+
+.boardwrap { border: 4px solid var(--edge); border-radius: 12px; overflow: hidden; line-height: 0; }
+canvas { display: block; }
+.stats { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; width: 100%; }
+.card { background: var(--card); border: 2px solid var(--edge); border-radius: 14px; padding: 6px 12px; }
+.card small { display: block; color: var(--muted); font-size: .7rem; }
+.card b { font-size: 1.35rem; }
+.next { grid-row: span 2; display: flex; flex-direction: column; align-items: center; }
+
+#pad { display: none; grid-template-columns: repeat(5, 1fr); gap: 8px; width: 100%; }
+#pad .btn { padding: 14px 0; font-size: 1rem; }
+@media (pointer: coarse) { #pad { display: grid; } .hint { display: none; } }
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+</style>
+</head>
+<body>
+<main id="app">
+
+  <section id="menu" class="screen">
+    <div class="logo" id="logo"></div>
+    <button class="btn go" id="start">start</button>
+    <button class="btn" id="diff"></button>
+    <button class="btn" id="spd"></button>
+    <button class="btn" id="ctl">controls</button>
+    <p class="muted" id="info"></p>
+  </section>
+
+  <section id="controls" class="screen" hidden>
+    <h2>controls</h2>
+    <div id="rows" style="width:100%"></div>
+    <p class="muted" id="note">click an action, then press the key you want</p>
+    <button class="btn" id="reset">reset to default</button>
+    <button class="btn" id="back">back</button>
+  </section>
+
+  <section id="game" class="screen" hidden>
+    <div class="boardwrap"><canvas id="board"></canvas></div>
+    <div class="stats">
+      <div class="card"><small>score</small><b id="score">0</b></div>
+      <div class="card"><small>best</small><b id="best">0</b></div>
+      <div class="card next"><small>next</small><canvas id="preview"></canvas></div>
+      <div class="card"><small>lines</small><b id="lines">0</b></div>
+      <div class="card"><small>level</small><b id="level">1</b></div>
+    </div>
+    <div id="pad">
+      <button class="btn" data-act="rotate left">↺</button>
+      <button class="btn" data-act="move left">←</button>
+      <button class="btn" data-act="move down">↓</button>
+      <button class="btn" data-act="move right">→</button>
+      <button class="btn" data-act="rotate right">↻</button>
+      <button class="btn" data-act="pause">pause</button>
+      <button class="btn" data-act="hard drop" style="grid-column: span 2">drop</button>
+      <button class="btn" data-act="restart">redo</button>
+      <button class="btn" data-act="menu">menu</button>
+    </div>
+    <p class="muted hint">p pauses, r restarts, esc opens the menu</p>
+  </section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const COLS = 10, ROWS = 20;
+
+// the 7 normal pieces: s = shape, c = color
+const PIECES = [
+  { s: [[1,1,1,1]], c: '#1fb5b0' },
+  { s: [[1,1],[1,1]], c: '#ffd23f' },
+  { s: [[0,1,0],[1,1,1]], c: '#8e5bd9' },
+  { s: [[0,1,1],[1,1,0]], c: '#2a9d5c' },
+  { s: [[1,1,0],[0,1,1]], c: '#e63946' },
+  { s: [[1,0,0],[1,1,1]], c: '#3a86ff' },
+  { s: [[0,0,1],[1,1,1]], c: '#f77f00' }
+];
+// odd pieces that only show up on hard
+const EXTRA = [
+  { s: [[1]], c: '#ff6fb5' },
+  { s: [[0,1,0],[1,1,1],[0,1,0]], c: '#9bd13a' },
+  { s: [[1,0,1],[1,1,1]], c: '#ff8a7a' },
+  { s: [[1,0,0],[1,0,0],[1,1,1]], c: '#5fe0b7' }
+];
+// difficulty decides which pieces can drop
+const DIFFICULTY = { easy: PIECES.slice(0, 3), normal: PIECES, hard: PIECES.concat(EXTRA) };
+// speed is the starting delay between drops in ms
+const SPEED = { slow: 700, normal: 500, fast: 300 };
+
+const ACTIONS = ['rotate right', 'rotate left', 'move down', 'move left', 'move right', 'hard drop'];
+const DEFAULT_KEYS = { 'rotate right': 'arrowup', 'rotate left': 'z', 'move down': 'arrowdown',
+                       'move left': 'arrowleft', 'move right': 'arrowright', 'hard drop': ' ' };
+const RESERVED = ['p', 'r', 'escape'];
+const BOARD_BG = '#1b2038', GRID = '#272e4f';
+
+let keys = { ...DEFAULT_KEYS };
+let difficulty = 'normal', speed = 'normal';
+let screen = 'menu', waiting = null;
+let board, shape, color, px, py, next, pool;
+let score = 0, lines = 0, best = 0, over = false, paused = false;
+let size = 30;
+
+try { best = Number(localStorage.getItem('bricks-best')) || 0; } catch (e) {}
+
+const cv = $('board'), ctx = cv.getContext('2d');
+const nv = $('preview'), nctx = nv.getContext('2d');
+
+// makes a color lighter (positive) or darker (negative)
+function shade(hex, amt) {
+  let rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  rgb = rgb.map(v => amt > 0 ? v + (255 - v) * amt : v * (1 + amt));
+  return '#' + rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+}
+
+// ---------- screens ----------
+
+function show(name) {
+  screen = name;
+  ['menu', 'controls', 'game'].forEach(n => $(n).hidden = n !== name);
+  if (name === 'game') fit();
+}
+
+function cycle(list, current) {
+  return list[(list.indexOf(current) + 1) % list.length];
+}
+
+function updateMenu() {
+  $('diff').textContent = 'difficulty: ' + difficulty;
+  $('spd').textContent = 'speed: ' + speed;
+  $('info').textContent = DIFFICULTY[difficulty].length + ' different pieces can drop';
+}
+
+// logo made of little colored tiles
+'TETRIS'.split('').forEach((ch, i) => {
+  const t = document.createElement('span');
+  t.textContent = ch;
+  t.style.background = PIECES[i].c;
+  $('logo').appendChild(t);
+});
+
+$('start').onclick = startGame;
+$('diff').onclick = () => { difficulty = cycle(Object.keys(DIFFICULTY), difficulty); updateMenu(); };
+$('spd').onclick = () => { speed = cycle(Object.keys(SPEED), speed); updateMenu(); };
+$('ctl').onclick = () => { waiting = null; renderKeys(); show('controls'); };
+$('back').onclick = () => show('menu');
+
+function startGame() {
+  start();
+  show('game');
+  draw();
+}
+
+// ---------- controls screen ----------
+
+function label(k) {
+  const names = { ' ': 'space', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
+  return names[k] || k;
+}
+
+function note(text) { $('note').textContent = text; }
+
+function renderKeys() {
+  $('rows').innerHTML = '';
+  ACTIONS.forEach(action => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.marginBottom = '8px';
+    const name = document.createElement('span');
+    name.textContent = action;
+    const btn = document.createElement('button');
+    btn.className = 'btn';
+    btn.textContent = waiting === action ? 'press a key…' : label(keys[action]);
+    btn.onclick = () => {
+      waiting = action;
+      note('press a new key for ' + action + ' (esc cancels)');
+      renderKeys();
+    };
+    row.append(name, btn);
+    $('rows').appendChild(row);
+  });
+}
+
+// called when a key is pressed while we wait to rebind something
+function setKey(k) {
+  if (k === 'escape') {
+    note('cancelled');
+  } else if (RESERVED.includes(k)) {
+    note('p, r and esc are used by the game, pick another');
+    return;
+  } else {
+    // if another action already uses this key, swap them
+    for (const other of ACTIONS) {
+      if (keys[other] === k) keys[other] = keys[waiting];
+    }
+    keys[waiting] = k;
+    note('saved');
+  }
+  waiting = null;
+  renderKeys();
+}
+
+$('reset').onclick = () => { keys = { ...DEFAULT_KEYS }; waiting = null; note('back to the default keys'); renderKeys(); };
+
+// ---------- game logic ----------
+
+function pick() { return pool[Math.floor(Math.random() * pool.length)]; }
+
+function start() {
+  pool = DIFFICULTY[difficulty];
+  board = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+  score = 0; lines = 0; over = false; paused = false;
+  next = pick();
+  newPiece();
+}
+
+function newPiece() {
+  shape = next.s; color = next.c;
+  next = pick();
+  px = Math.floor(COLS / 2 - shape[0].length / 2);
+  py = 0;
+  if (hits(shape, px, py)) over = true;
+}
+
+// true if the piece is outside the board or on top of a block
+function hits(s, x, y) {
+  for (let r = 0; r < s.length; r++) {
+    for (let c = 0; c < s[r].length; c++) {
+      if (!s[r][c]) continue;
+      const bx = x + c, by = y + r;
+      if (bx < 0 || bx >= COLS || by >= ROWS) return true;
+      if (board[by][bx]) return true;
+    }
+  }
+  return false;
+}
+
+function move(dx) {
+  if (!hits(shape, px + dx, py)) px += dx;
+}
+
+function rotate(right) {
+  let t;
+  if (right) t = shape[0].map((_, c) => shape.map(row => row[c]).reverse());
+  else t = shape[0].map((_, c) => shape.map(row => row[shape[0].length - 1 - c]));
+  // try shifting sideways so it can rotate next to a wall
+  for (const shift of [0, -1, 1, -2, 2]) {
+    if (!hits(t, px + shift, py)) { shape = t; px += shift; return; }
+  }
+}
+
+function drop() {
+  if (!hits(shape, px, py + 1)) py++;
+  else lock();
+}
+
+// how low the piece can go before it hits something
+function landingY() {
+  let y = py;
+  while (!hits(shape, px, y + 1)) y++;
+  return y;
+}
+
+function hardDrop() {
+  py = landingY();
+  lock();
+}
+
+function lock() {
+  shape.forEach((row, r) => row.forEach((v, c) => {
+    if (v) board[py + r][px + c] = color;
+  }));
+  clearRows();
+  newPiece();
+}
+
+function level() { return Math.floor(lines / 10) + 1; }
+
+function clearRows() {
+  // keep the rows that aren't full, then add empty ones on top
+  const kept = board.filter(row => row.includes(0));
+  const cleared = ROWS - kept.length;
+  const empty = Array.from({ length: cleared }, () => Array(COLS).fill(0));
+  board = empty.concat(kept);
+  lines += cleared;
+  score += [0, 100, 300, 500, 800][cleared] * level();
+  if (score > best) {
+    best = score;
+    try { localStorage.setItem('bricks-best', best); } catch (e) {}
+  }
+}
+
+// ---------- input ----------
+
+function doAction(name) {
+  if (name === 'menu') { show('menu'); return; }
+  if (name === 'restart') start();
+  else if (name === 'pause') { if (!over) paused = !paused; }
+  else if (!over && !paused) {
+    if (name === 'move left') move(-1);
+    else if (name === 'move right') move(1);
+    else if (name === 'rotate right') rotate(true);
+    else if (name === 'rotate left') rotate(false);
+    else if (name === 'move down') drop();
+    else if (name === 'hard drop') hardDrop();
+  }
+  draw();
+}
+
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+
+  if (screen === 'controls') {
+    if (waiting) {
+      e.preventDefault();
+      if (document.activeElement) document.activeElement.blur();
+      setKey(k);
+    } else if (k === 'escape') show('menu');
+    return;
+  }
+  if (screen === 'menu') {
+    if (k === 'enter' && document.activeElement === document.body) startGame();
+    return;
+  }
+
+  // in the game: stop arrows and space from scrolling the page
+  if (k.startsWith('arrow') || k === ' ') e.preventDefault();
+  if (k === 'escape') doAction('menu');
+  else if (k === 'r') doAction('restart');
+  else if (k === 'p') doAction('pause');
+  else {
+    const action = ACTIONS.find(a => keys[a] === k);
+    if (action) doAction(action);
+  }
+});
+
+// on-screen buttons for phones
+$('pad').addEventListener('pointerdown', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  e.preventDefault();
+  doAction(b.dataset.act);
+});
+
+// ---------- loop ----------
+
+function loop() {
+  if (screen === 'game' && !over && !paused) {
+    drop();
+    draw();
+  }
+  // starts at the chosen speed and gets faster as the level goes up
+  const base = SPEED[speed];
+  const delay = Math.max(base / 4, base - (level() - 1) * Math.floor(base / 12));
+  setTimeout(loop, delay);
+}
+
+// ---------- drawing ----------
+
+// makes the board fit the screen
+function fit() {
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const room = innerHeight - (touch ? 430 : 250);
+  size = Math.max(16, Math.min(34, Math.floor(room / ROWS), Math.floor((innerWidth - 40) / COLS)));
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = COLS * size * dpr;
+  cv.height = ROWS * size * dpr;
+  cv.style.width = COLS * size + 'px';
+  cv.style.height = ROWS * size + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  nv.width = 96 * dpr; nv.height = 72 * dpr;
+  nv.style.width = '96px'; nv.style.height = '72px';
+  nctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+addEventListener('resize', fit);
+
+// one toy brick: flat color, darker edge and a round stud
+function brick(c, x, y, s, col) {
+  c.fillStyle = col;
+  c.strokeStyle = shade(col, -0.45);
+  c.lineWidth = 2;
+  c.beginPath();
+  c.roundRect(x + 1, y + 1, s - 2, s - 2, s * 0.15);
+  c.fill();
+  c.stroke();
+  c.beginPath();
+  c.arc(x + s / 2, y + s / 2, s * 0.26, 0, Math.PI * 2);
+  c.fillStyle = shade(col, 0.28);
+  c.fill();
+  c.strokeStyle = shade(col, -0.25);
+  c.lineWidth = 1.5;
+  c.stroke();
+}
+
+function overlay(w, h, big, small) {
+  ctx.fillStyle = 'rgba(10,12,30,.72)';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 ' + size * 0.9 + 'px Rubik, sans-serif';
+  ctx.fillText(big, w / 2, h / 2 - size * 0.5);
+  ctx.font = '500 ' + size * 0.5 + 'px Rubik, sans-serif';
+  ctx.fillText(small, w / 2, h / 2 + size * 0.6);
+}
+
+function draw() {
+  if (!board) return;
+  const w = COLS * size, h = ROWS * size;
+  ctx.fillStyle = BOARD_BG;
+  ctx.fillRect(0, 0, w, h);
+
+  // faint grid lines
+  ctx.strokeStyle = GRID;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let c = 1; c < COLS; c++) { ctx.moveTo(c * size, 0); ctx.lineTo(c * size, h); }
+  for (let r = 1; r < ROWS; r++) { ctx.moveTo(0, r * size); ctx.lineTo(w, r * size); }
+  ctx.stroke();
+
+  // blocks that already landed
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (board[r][c]) brick(ctx, c * size, r * size, size, board[r][c]);
+    }
+  }
+
+  if (!over) {
+    // ghost piece (dashed outline where it will land)
+    const gy = landingY();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    shape.forEach((row, r) => row.forEach((v, c) => {
+      if (v) ctx.strokeRect((px + c) * size + 3, (gy + r) * size + 3, size - 6, size - 6);
+    }));
+    ctx.setLineDash([]);
+    // the piece you're moving
+    shape.forEach((row, r) => row.forEach((v, c) => {
+      if (v) brick(ctx, (px + c) * size, (py + r) * size, size, color);
+    }));
+  }
+
+  if (over) overlay(w, h, 'game over', 'press r to restart');
+  else if (paused) overlay(w, h, 'paused', 'press p to keep going');
+
+  // next piece, centered in its box
+  nctx.clearRect(0, 0, 96, 72);
+  const small = 20;
+  const left = (96 - next.s[0].length * small) / 2;
+  const top = (72 - next.s.length * small) / 2;
+  next.s.forEach((row, r) => row.forEach((v, c) => {
+    if (v) brick(nctx, left + c * small, top + r * small, small, next.c);
+  }));
+
+  $('score').textContent = score;
+  $('best').textContent = best;
+  $('lines').textContent = lines;
+  $('level').textContent = level();
+}
+
+// ---------- go ----------
+start();
+updateMenu();
+renderKeys();
+show('menu');
+loop();
+</script>
+</body>
+</html>
